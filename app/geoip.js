@@ -12,6 +12,7 @@ const tools = require('./tools');
 const DOWNLOAD_BASE_URL = 'https://download.maxmind.com';
 const DEFAULT_INTERVAL_HOURS = 168;
 const DEFAULT_DB_PATH = 'GeoLite2-Country.mmdb';
+const DEFAULT_SEED_DB_PATH = path.join(__dirname, '..', 'assets', 'GeoLite2-Country.mmdb');
 
 const RESTART_KEYS = [
   'MAXMIND_UPDATE_ENABLED',
@@ -157,6 +158,37 @@ async function replaceFile(fileSystem, source, target, retryDelayMs = 500) {
   }
 }
 
+function seedDatabaseIfMissing(options = {}) {
+  const dbPath = options.dbPath;
+  const seedPath = options.seedPath || DEFAULT_SEED_DB_PATH;
+  const fileSystem = options.fs || fs;
+  const logger = options.logger || tools;
+
+  if (!dbPath) {
+    throw new Error('dbPath is required to seed the GeoIP database');
+  }
+  if (fileSystem.existsSync(dbPath)) return false;
+  if (!fileSystem.existsSync(seedPath)) {
+    logger.logWarn(`GeoIP seed database not found at ${seedPath}; cannot seed ${dbPath}.`);
+    return false;
+  }
+
+  fileSystem.mkdirSync(path.dirname(dbPath), { recursive: true });
+  const tempPath = `${dbPath}.seed-${process.pid}`;
+  try {
+    fileSystem.copyFileSync(seedPath, tempPath);
+    fileSystem.renameSync(tempPath, dbPath);
+  } catch (err) {
+    try {
+      fileSystem.rmSync(tempPath, { force: true });
+    } catch { /* ignore cleanup failure */ }
+    throw err;
+  }
+
+  logger.logData(`Seeded GeoIP database at ${dbPath} from ${seedPath}.`);
+  return true;
+}
+
 function createGeoIpService(options = {}) {
   const cfg = options.cfg || config;
   const dbPath = options.dbPath || resolveDbPath(cfg.MAXMIND_DB_PATH);
@@ -165,6 +197,13 @@ function createGeoIpService(options = {}) {
   const initialDelayMs = options.initialDelayMs ?? 5000;
   const fileSystem = options.fs || fs;
   const replaceRetryDelayMs = options.replaceRetryDelayMs ?? 500;
+  const seedPath = options.seedPath || DEFAULT_SEED_DB_PATH;
+
+  try {
+    seedDatabaseIfMissing({ dbPath, seedPath, fs: options.seedFs || fs, logger });
+  } catch (err) {
+    logger.logError(`GeoIP database seeding failed: ${err.message}`);
+  }
 
   let reader = loadReader();
   let checking = false;
@@ -335,10 +374,12 @@ const singleton = createGeoIpService();
 module.exports = {
   ...singleton,
   createGeoIpService,
+  seedDatabaseIfMissing,
   buildDownloadUrl,
   resolveUpdateOptions,
   resolveDbPath,
   requiresRestart,
   parseRemoteBuildDate,
   isRemoteNewer,
+  DEFAULT_SEED_DB_PATH,
 };

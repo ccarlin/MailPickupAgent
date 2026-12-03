@@ -4,6 +4,8 @@
   "SMTP_COMMAND_DIR": "/mailenable/queues/SMTP/Inbound",
   "SMTP_LOG_DIR": "/mailenable/logging/SMTP",
 
+  "MAXMIND_DB_PATH": "/usr/src/app/data/GeoLite2-Country.mmdb",
+
   "SMTP_HOST": "host.docker.internal",
   "OLLAMA_SERVER": "host.docker.internal",
   "LLAMACPP_SERVER": "host.docker.internal",

@@ -1,5 +1,8 @@
 node_modules/
 .DS_Store
+# Live GeoIP database (seeded from assets/ on first run, updated at runtime)
+/GeoLite2-Country.mmdb
+/data/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
