@@ -107,6 +107,21 @@ function validateConfig() {
     }
   }
 
+  // --- VAPID_SUBJECT validation ---
+  const vapidSubject = String(config.VAPID_SUBJECT ?? '').trim();
+  if (vapidSubject) {
+    let validVapid = false;
+    try {
+      const url = new URL(vapidSubject);
+      validVapid = (url.protocol === 'mailto:' && url.pathname.includes('@')) || url.protocol === 'https:';
+    } catch { /* invalid */ }
+    if (!validVapid) {
+      errors.push(`VAPID_SUBJECT must be a valid mailto: or https: URL (got: ${JSON.stringify(config.VAPID_SUBJECT)})`);
+    }
+  } else {
+    warnings.push('VAPID_SUBJECT is not set — browser push notifications will use the default contact');
+  }
+
   // --- AI_SYSTEM validation ---
   if (aiSystem !== 'OLLAMA' && aiSystem !== 'LLAMACPP') {
     errors.push(`AI_SYSTEM must be "OLLAMA" or "LLAMACPP" (got: ${JSON.stringify(config.AI_SYSTEM)})`);

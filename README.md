@@ -176,6 +176,7 @@ Configuration changes are automatically backed up to timestamped `.bak` files in
 | `AUTH_USERNAME` | `admin` | Admin login username |
 | `AUTH_PASSWORD_HASH` | *(default hash)* | Hashed admin password (salted scrypt) |
 | `AUTH_SECRET` | *(auto-generated)* | Session encryption secret |
+| `VAPID_SUBJECT` | `mailto:admin@localhost` | VAPID contact subject for browser push notifications (`mailto:` or `https:` URL) |
 
 ## Usage
 

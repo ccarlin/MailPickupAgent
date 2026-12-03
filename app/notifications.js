@@ -1,6 +1,7 @@
 const webpush = require('web-push');
 const fs = require('fs');
 const path = require('path');
+const config = require('../config');
 const tools = require('./tools');
 const db = require('./db');
 
@@ -11,24 +12,31 @@ if (fs.existsSync(keysFile)) {
   try {
     vapidKeys = JSON.parse(fs.readFileSync(keysFile, 'utf8'));
   } catch (err) {
-    tools.logError(`Error reading VAPID keys: ${err.message}`);
+    tools.logError(`Error reading VAPID keys from ${keysFile}: ${err.message}`, null, err);
   }
 }
 
-if (!vapidKeys) {
+if (!vapidKeys || !vapidKeys.publicKey || !vapidKeys.privateKey) {
   vapidKeys = webpush.generateVAPIDKeys();
   try {
+    fs.mkdirSync(path.dirname(keysFile), { recursive: true });
     fs.writeFileSync(keysFile, JSON.stringify(vapidKeys), 'utf8');
+    tools.logWarn(`Generated new VAPID keys at ${keysFile}; existing push subscriptions will need to re-subscribe`);
   } catch (err) {
-    tools.logError(`Error saving VAPID keys: ${err.message}`);
+    tools.logError(`Error saving VAPID keys to ${keysFile}: ${err.message}. Keys are in-memory only and will change on restart, invalidating existing subscriptions.`, null, err);
   }
 }
 
-webpush.setVapidDetails(
-  'mailto:admin@localhost', // Fallback, should probably be configurable
-  vapidKeys.publicKey,
-  vapidKeys.privateKey
-);
+function applyVapidDetails() {
+  const vapidSubject = (config.VAPID_SUBJECT && String(config.VAPID_SUBJECT).trim()) || 'mailto:admin@localhost';
+  try {
+    webpush.setVapidDetails(vapidSubject, vapidKeys.publicKey, vapidKeys.privateKey);
+  } catch (err) {
+    tools.logError(`Error setting VAPID details: ${err.message}`, null, err);
+  }
+}
+
+applyVapidDetails();
 
 // Initialize the notifications table
 db.prepare(`
@@ -51,6 +59,7 @@ try {
 module.exports = {
   publicKey: vapidKeys.publicKey,
   db,
+  reload: applyVapidDetails,
 
   getAll: () => {
     return db.prepare('SELECT * FROM notification_subscriptions ORDER BY created_at DESC').all();
@@ -85,16 +94,49 @@ module.exports = {
     return stmt.all(...recipientEmails);
   },
 
-  sendNotification: async (subscription, payload) => {
+  sendNotification: async (subscription, payload, attempt = 1) => {
+    let parsed;
     try {
-      await webpush.sendNotification(JSON.parse(subscription), JSON.stringify(payload));
+      parsed = typeof subscription === 'string' ? JSON.parse(subscription) : subscription;
     } catch (err) {
-      if (err.statusCode === 404 || err.statusCode === 410) {
-        // Subscription has expired or is no longer valid
-        module.exports.unsubscribe(JSON.parse(subscription).endpoint);
-      } else {
-        tools.logError(`Error sending push notification: ${err.message}`);
+      tools.logError(`Invalid stored push subscription (not JSON): ${err.message}`, null, err);
+      return;
+    }
+
+    try {
+      await webpush.sendNotification(parsed, JSON.stringify(payload));
+    } catch (err) {
+      const statusCode = err.statusCode;
+      const endpoint = err.endpoint || parsed.endpoint;
+      const responseBody = err.body ? ` response: ${err.body}` : '';
+
+      if (statusCode === 404 || statusCode === 410) {
+        // Subscription has expired or is no longer valid — remove it.
+        module.exports.unsubscribe(parsed.endpoint);
+        return;
       }
+
+      if (statusCode === 401 || statusCode === 403) {
+        // VAPID key mismatch, invalid subject, or revoked subscription.
+        // This subscription can never succeed with the current keys, so remove it
+        // and let the client re-subscribe with the current public key.
+        tools.logError(`Push notification rejected (HTTP ${statusCode}); removing subscription so client can re-subscribe. Endpoint: ${endpoint},${responseBody || ' response: (empty)'}`, null, err);
+        module.exports.unsubscribe(parsed.endpoint);
+        return;
+      }
+
+      // Retry transient failures: rate limiting, push-service errors, network errors.
+      const retryableNetworkCodes = ['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', 'EPIPE'];
+      const retryable = statusCode === 429
+        || (statusCode >= 500 && statusCode <= 599)
+        || (!statusCode && retryableNetworkCodes.includes(err.code));
+
+      if (retryable && attempt < 3) {
+        await tools.sleep(attempt * 2000);
+        return module.exports.sendNotification(parsed, payload, attempt + 1);
+      }
+
+      tools.logError(`Error sending push notification (HTTP ${statusCode || 'n/a'}): ${err.message}. Endpoint: ${endpoint},${responseBody || ' response: (empty)'}`, null, err);
     }
   },
 

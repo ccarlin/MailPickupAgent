@@ -6,6 +6,7 @@ const axios = require('axios');
 const config = require('../config');
 const sentry = require('../app/sentry');
 const geoip = require('../app/geoip');
+const notifications = require('../app/notifications');
 const tools = require('../app/tools');
 const { hashPassword, verifyPassword } = require('../middleware/hash');
 const { purgeOldBackups } = require('../index');
@@ -131,6 +132,19 @@ router.post('/api/config/save', (req, res) => {
       return res.status(400).json({ message: 'Invalid config data' });
     }
 
+    if (Object.prototype.hasOwnProperty.call(values, 'VAPID_SUBJECT')) {
+      const vapidSubject = String(values.VAPID_SUBJECT || '').trim();
+      let validVapid = false;
+      try {
+        const url = new URL(vapidSubject);
+        validVapid = (url.protocol === 'mailto:' && url.pathname.includes('@')) || url.protocol === 'https:';
+      } catch { /* invalid */ }
+      if (!validVapid) {
+        return res.status(400).json({ message: 'VAPID_SUBJECT must be a valid mailto: or https: URL' });
+      }
+      values.VAPID_SUBJECT = vapidSubject;
+    }
+
     // Require non-default password when enabling certificate
     if (values.CERT_PATH && values.CERT_PATH.trim() !== '') {
       const newPassword = values.AUTH_PASSWORD_NEW;
@@ -193,6 +207,7 @@ router.post('/api/config/save', (req, res) => {
 
     // Hot-reload config in memory
     config.reload();
+    notifications.reload();
 
     let message = 'Configuration saved and reloaded successfully';
     if (sentryRestartRequired && geoipRestartRequired) {
