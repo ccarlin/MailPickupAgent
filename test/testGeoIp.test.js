@@ -11,6 +11,7 @@ const {
   requiresRestart,
   parseRemoteBuildDate,
   isRemoteNewer,
+  seedDatabaseIfMissing,
 } = require('../app/geoip');
 
 test('buildDownloadUrl builds the MaxMind permalink', () => {
@@ -134,7 +135,7 @@ const tar = require('tar');
 
 const { createGeoIpService } = require('../app/geoip');
 
-const BUNDLED_DB = path.join(__dirname, '..', 'GeoLite2-Country.mmdb');
+const BUNDLED_DB = path.join(__dirname, '..', 'assets', 'GeoLite2-Country.mmdb');
 
 function makeLogger() {
   const lines = [];
@@ -145,6 +146,94 @@ function makeLogger() {
     logError: message => lines.push(message),
   };
 }
+
+test('seedDatabaseIfMissing copies the seed when the database is missing', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mpa-geoip-seed-'));
+  try {
+    const seedPath = path.join(tempDir, 'seed.mmdb');
+    const dbPath = path.join(tempDir, 'nested', 'GeoLite2-Country.mmdb');
+    fs.writeFileSync(seedPath, 'seed-bytes');
+
+    const seeded = seedDatabaseIfMissing({ dbPath, seedPath, logger: makeLogger() });
+
+    assert.equal(seeded, true);
+    assert.equal(fs.readFileSync(dbPath, 'utf8'), 'seed-bytes');
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('seedDatabaseIfMissing never overwrites an existing database', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mpa-geoip-seed-'));
+  try {
+    const seedPath = path.join(tempDir, 'seed.mmdb');
+    const dbPath = path.join(tempDir, 'GeoLite2-Country.mmdb');
+    fs.writeFileSync(seedPath, 'seed-bytes');
+    fs.writeFileSync(dbPath, 'live-bytes');
+
+    const seeded = seedDatabaseIfMissing({ dbPath, seedPath, logger: makeLogger() });
+
+    assert.equal(seeded, false);
+    assert.equal(fs.readFileSync(dbPath, 'utf8'), 'live-bytes');
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('seedDatabaseIfMissing does nothing when the seed is unavailable', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mpa-geoip-seed-'));
+  try {
+    const dbPath = path.join(tempDir, 'GeoLite2-Country.mmdb');
+    const logger = makeLogger();
+
+    const seeded = seedDatabaseIfMissing({
+      dbPath,
+      seedPath: path.join(tempDir, 'missing.mmdb'),
+      logger,
+    });
+
+    assert.equal(seeded, false);
+    assert.equal(fs.existsSync(dbPath), false);
+    assert.equal(logger.lines.some(line => line.includes('seed')), true);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('seedDatabaseIfMissing logs when it seeds the database', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mpa-geoip-seed-'));
+  try {
+    const seedPath = path.join(tempDir, 'seed.mmdb');
+    const dbPath = path.join(tempDir, 'GeoLite2-Country.mmdb');
+    fs.writeFileSync(seedPath, 'seed-bytes');
+    const logger = makeLogger();
+
+    seedDatabaseIfMissing({ dbPath, seedPath, logger });
+
+    assert.equal(logger.lines.some(line => line.includes('Seeded GeoIP database')), true);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('createGeoIpService seeds a missing database so lookups work', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mpa-geoip-seed-'));
+  try {
+    const dbPath = path.join(tempDir, 'GeoLite2-Country.mmdb');
+    const geoip = createGeoIpService({
+      dbPath,
+      seedPath: BUNDLED_DB,
+      http: {},
+      logger: makeLogger(),
+      cfg: {},
+    });
+
+    assert.equal(fs.existsSync(dbPath), true);
+    assert.ok(geoip.lookup('8.8.8.8'));
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
 
 async function makeArchive(tempDir, buildDate = '20261110') {
   const sourceDir = path.join(tempDir, 'source');

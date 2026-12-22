@@ -176,6 +176,7 @@ Configuration changes are automatically backed up to timestamped `.bak` files in
 | `AUTH_USERNAME` | `admin` | Admin login username |
 | `AUTH_PASSWORD_HASH` | *(default hash)* | Hashed admin password (salted scrypt) |
 | `AUTH_SECRET` | *(auto-generated)* | Session encryption secret |
+| `VAPID_SUBJECT` | `mailto:admin@localhost` | VAPID contact subject for browser push notifications (`mailto:` or `https:` URL) |
 
 ## Usage
 
@@ -468,9 +469,17 @@ The `run-mailpickup.bat` script runs `node index.js` directly with the provided 
 
 ## GeoIP Database
 
-This project includes a `GeoLite2-Country.mmdb` file for IP-to-country lookups
-used by country-based filtering rules. The web server can keep it current
-automatically.
+This project ships a bundled `assets/GeoLite2-Country.mmdb` seed for IP-to-country
+lookups used by country-based filtering rules. On startup the server copies the
+seed to the configured `MAXMIND_DB_PATH` **only if that file does not already
+exist**, then the web server can keep it current automatically.
+
+The live database (`GeoLite2-Country.mmdb` in the app root, or the path set by
+`MAXMIND_DB_PATH`) is intentionally ignored by git. Because the updater rewrites
+it at runtime, tracking it in git would make `git pull` on production either
+overwrite the newer database or abort with a conflict. Seeding only when missing
+means a fresh clone still works out of the box, while an existing (and possibly
+newer, auto-updated) database is never replaced by a deploy.
 
 ### Automatic updates
 
@@ -507,10 +516,19 @@ For a manual download, visit:
 
 [https://www.maxmind.com/en/geolite-free-ip-geolocation-data](https://www.maxmind.com/en/geolite-free-ip-geolocation-data)
 
-When running in Docker, `docker-compose.yml` bind-mounts
-`GeoLite2-Country.mmdb` so updates persist on the host. Because a bind-mounted
-file cannot be atomically renamed, the updater writes the validated database in
-place there.
+When running in Docker, `docker-compose.yml` bind-mounts the `./data` directory
+to `/usr/src/app/data`, and `config/docker.json` sets
+`MAXMIND_DB_PATH=/usr/src/app/data/GeoLite2-Country.mmdb`. On first start the
+seed is copied into that directory; afterwards updates persist on the host.
+Mounting a directory (rather than a single file) avoids Docker creating a
+directory when the database file does not exist yet. Because a bind-mounted file
+cannot be atomically renamed, the updater writes the validated database in place
+there.
+
+Upgrading an older Docker deployment that bind-mounted `./GeoLite2-Country.mmdb`
+directly: the new `./data/GeoLite2-Country.mmdb` is seeded from the bundled copy
+on first start, and auto-update refreshes it if newer. You can also copy your
+existing file into `./data/` before starting if you want to keep it.
 
 ## Dependencies
 

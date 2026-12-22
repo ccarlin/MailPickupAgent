@@ -330,9 +330,12 @@ block scripts
             var key = raw ? decodeURIComponent(raw) : '';
             var safe = ($btn.attr('data-safe') === 'true' || $btn.attr('data-safe') === true);
             if (!key) return;
+            var view = $btn.attr('data-view');
             var showImages = document.getElementById('chkShowImages') && document.getElementById('chkShowImages').checked;
-            var url = (safe ? 'emailPreview?view=HTML&mailKey=' : 'emailPreview?mailKey=') + encodeURIComponent(key);
-            if (safe && showImages) url += '&showImages=true';
+            var url = view
+                ? 'emailPreview?view=' + encodeURIComponent(view.toUpperCase()) + '&mailKey=' + encodeURIComponent(key)
+                : (safe ? 'emailPreview?view=HTML&mailKey=' : 'emailPreview?mailKey=') + encodeURIComponent(key);
+            if ((view === 'html' || (!view && safe)) && showImages) url += '&showImages=true';
             $('#emailPreviewFrame').attr('src', url);
             $('#emailPreviewModal').show();
         });
@@ -341,6 +344,7 @@ block scripts
             var frame = document.getElementById('emailPreviewFrame');
             var currentUrl = frame.src;
             if (!currentUrl || currentUrl === 'about:blank') return;
+            if (currentUrl.indexOf('view=HTML') === -1) return;
             var hasImages = currentUrl.indexOf('showImages=true') !== -1;
             if (this.checked && !hasImages) {
                 frame.src = currentUrl + '&showImages=true';
@@ -497,6 +501,10 @@ block content
                                 // encode the filepath into the attribute to avoid breaking HTML when it contains special chars
                                 button.btn.btn-preview(title="View Email" data-mailkey=email.filepath data-safe=(email.safe ? 'true' : 'false'))
                                     i.material-icons visibility
+                                button.btn.btn-preview(title="Raw Email" data-mailkey=email.filepath data-view="raw")
+                                    i.material-icons code
+                                button.btn.btn-preview(title="Email Headers" data-mailkey=email.filepath data-view="headers")
+                                    i.material-icons view_headline
                                 button.btn.btn-release(title="Send Email" onclick=`performAction('release', '${email.filepath}', this)`) 
                                     i.material-icons send
                                 button.btn.btn-delete(onclick=`performAction('delete', '${email.filepath}', this)` title="Delete Email")

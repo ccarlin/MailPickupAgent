@@ -38,7 +38,7 @@ block scripts
     script.
         let configData = null;
         const modelLists = {};
-        let collapsedSections = { server: true, security: true, paths: true, smtp: true, ai: true, spamassassin: true, abuseipdb: true, geoip: true, sentry: true, thresholds: true, purge: true, test: true };
+        let collapsedSections = { server: true, security: true, paths: true, smtp: true, ai: true, spamassassin: true, abuseipdb: true, geoip: true, sentry: true, thresholds: true, purge: true, notifications: true, test: true };
 
         function showToast(message, type, duration) {
             if (duration === undefined) duration = 2500;
@@ -63,6 +63,7 @@ block scripts
                 { key: 'server', title: 'Server', icon: '&#x1F5A5;', description: 'General web server settings', fields: [
                     { key: 'PORT', label: 'HTTP Port', type: 'number', hint: 'Port for the web server' },
                     { key: 'HOSTNAME', label: 'Hostname', hint: 'Hostname for logging' },
+                    { key: 'LOG_LEVEL', label: 'Log Level', type: 'select', options: ['ERROR', 'WARN', 'INFO', 'DEBUG', 'TRACE'], hint: 'Minimum severity written to the log; TRACE also logs the parsed email content sent to the AI.' },
                 ]},
                 { key: 'security', title: 'Security', icon: '&#x1F512;', description: 'HTTPS certificate and authentication settings', fields: [
                     { key: 'CERT_KEY_PATH', label: 'SSL Private Key Path', hint: 'Path to the private key file (.key). Set this + CERT_PATH to enable HTTPS' },
@@ -139,7 +140,10 @@ block scripts
                     { key: 'PURGE_INCLUDE_SMTP_LOGS', label: 'Include SMTP Logs', type: 'checkbox', hint: 'Also purge files in SMTP_LOG_DIR with log retention' },
                     { key: 'BACKUP_MAX_COUNT', label: 'Backup Max Count', type: 'number', hint: 'Maximum number of config/rules backups to keep' },
                     { key: 'BACKUP_MAX_DAYS', label: 'Backup Retention (days)', type: 'number', hint: 'Remove config/rules backups older than this many days' },
-                ]},              
+                ]},
+                { key: 'notifications', title: 'Push Notifications', icon: '&#x1F514;', description: 'Web Push (VAPID) settings for browser quarantine notifications', fields: [
+                    { key: 'VAPID_SUBJECT', label: 'VAPID Subject', hint: 'Contact mailto: or https: URL used for Web Push VAPID details (e.g. mailto:admin@example.com)' },
+                ]},
                 { key: 'test', title: 'Test Emails', icon: '&#x1F514;', description: 'Configuration for automated test email generation', fields: [
                     { key: 'TEST_EMAIL_SLEEP_SECONDS', label: 'Sleep Between Tests', type: 'number', hint: 'Seconds to wait between test emails' },
                     { key: 'TEST_EMAIL_FROM', label: 'Test Email From Address', hint: 'Sender address for test emails' },

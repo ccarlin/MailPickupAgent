@@ -2,7 +2,9 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const axios = require('axios');
 const { parseAiResponse } = require('../app/aiResponse');
+const { checkAiSpam } = require('../app/ai');
 
 test('parses valid JSON unchanged', () => {
   const parsed = parseAiResponse('{"classification":"HAM","confidence_score":0.9,"reasons":["a","b"]}');
@@ -107,4 +109,24 @@ test('escapes an inner quote followed by a comma inside a string', () => {
   const parsed = parseAiResponse(broken);
 
   assert.deepEqual(parsed.reasons, ['He said "hi", then left', 'Second reason']);
+});
+
+test('keeps AI reason text unchanged when the sender uses a corporate domain', async (t) => {
+  const freemailReason = 'Freemail sender (outlook.com) impersonating transactional correspondence.';
+  const otherReason = 'Urgency and generic lures are present in the email.';
+  t.mock.method(axios, 'post', async () => ({
+    data: {
+      response: JSON.stringify({
+        classification: 'SPAM',
+        confidence_score: 1,
+        reasons: [freemailReason, otherReason],
+      }),
+    },
+  }));
+
+  const result = await checkAiSpam('no-reply@doordash.com', 'Order confirmation', { headers: [] });
+
+  assert.ok(result.aiReasons.includes(freemailReason));
+  assert.ok(result.aiReasons.includes(otherReason));
+  assert.ok(!result.aiReasons.includes('could not be substantiated'));
 });

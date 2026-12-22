@@ -1,7 +1,9 @@
 const express = require('express');
+const fs = require('fs');
 const router = express.Router();
 const tools = require("../app/tools");
 const config = require('../config');
+const { renderRawPreview } = require('../app/emailRawPreview');
 
 router.get('/', async function(req, res) {
     try {
@@ -11,11 +13,16 @@ router.get('/', async function(req, res) {
         }
         const baseDir = req.query.isDeleted ? config.DELETED_DIR : config.QUARANTINE_DIR;
         const mailFile = tools.resolveWithinDir(baseDir, mailKey + '.MAI');
-        const inHTML = req.query.view === 'HTML';
-        const showImages = req.query.showImages === 'true';
+        const view = String(req.query.view || '').toUpperCase();
+        const inHTML = view === 'HTML';
+        const inRaw = view === 'RAW';
+        const inHeaders = view === 'HEADERS';
+        const showImages = inHTML && req.query.showImages === 'true';
 
         let mailMessage;
-        if (inHTML && showImages) {
+        if (inRaw || inHeaders) {
+            mailMessage = renderRawPreview(fs.readFileSync(mailFile, 'utf8'), inHeaders);
+        } else if (inHTML && showImages) {
             mailMessage = await tools.emailExtractWithImages(mailFile);
         } else {
             mailMessage = await tools.emailExtract(mailFile, inHTML);

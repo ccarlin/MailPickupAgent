@@ -385,7 +385,8 @@ block content
                 var view = link.getAttribute('data-view');
                 if (!key) return;
                 var showImages = document.getElementById('chkShowImages').checked;
-                var url = view === 'html' ? 'emailPreview?view=HTML&mailKey=' + encodeURIComponent(key) : 'emailPreview?mailKey=' + encodeURIComponent(key);
+                var viewQuery = view && view !== 'text' ? 'view=' + encodeURIComponent(view.toUpperCase()) + '&' : '';
+                var url = 'emailPreview?' + viewQuery + 'mailKey=' + encodeURIComponent(key);
                 if (view === 'html' && showImages) url += '&showImages=true';
                 document.getElementById('emailPreviewFrame').src = url;
                 document.getElementById('emailPreviewModal').style.display = 'block';
@@ -395,6 +396,7 @@ block content
                 var frame = document.getElementById('emailPreviewFrame');
                 var currentUrl = frame.src;
                 if (!currentUrl || currentUrl === 'about:blank') return;
+                if (currentUrl.indexOf('view=HTML') === -1) return;
                 var hasImages = currentUrl.indexOf('showImages=true') !== -1;
                 if (this.checked && !hasImages) {
                     frame.src = currentUrl + '&showImages=true';
@@ -482,7 +484,7 @@ block content
                             {
                                 name: 'Actions',
                                 id: 'actions',
-                                width: '150px',
+                                width: '220px',
                                 sort: false,
                                 formatter: function(cell, row) {
                                     var fp = row.cells[0].data;
@@ -491,6 +493,8 @@ block content
                                     if (safe === true || safe === 'true') {
                                         html += '&nbsp;<button class="action-btn preview-link" data-mailkey="' + escHtml(fp) + '" data-view="html" title="HTML Preview"><i class="material-icons">visibility</i></button>';
                                     }
+                                    html += '&nbsp;<button class="action-btn preview-link" data-mailkey="' + escHtml(fp) + '" data-view="raw" title="Raw Email"><i class="material-icons">code</i></button>';
+                                    html += '&nbsp;<button class="action-btn preview-link" data-mailkey="' + escHtml(fp) + '" data-view="headers" title="Email Headers"><i class="material-icons">view_headline</i></button>';
                                     html += '&nbsp;<button class="action-btn btn-whitelist" type="button" title="Whitelist Sender" data-mailkey="' + encodeURIComponent(fp) + '"><i class="material-icons">check_circle</i></button>';
                                     html += '&nbsp;<button class="action-btn btn-blacklist" type="button" title="Blacklist Sender" data-mailkey="' + encodeURIComponent(fp) + '"><i class="material-icons">block</i></button>';
                                     return gridjs.html(html);

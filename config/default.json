@@ -38,6 +38,7 @@
   "PROCESSING_LOG": "./logs",
   "QUARANTINE_LOG": "./logs",
   "CURRENT_LOG_FILE": "./mailpickup.log",
+  "LOG_LEVEL": "INFO",
 
   "PURGE_EMAIL_AFTER_DAYS": 30,
   "PURGE_LOG_AFTER_DAYS": 30,
@@ -56,6 +57,8 @@
   "AUTH_USERNAME": "admin",
   "AUTH_PASSWORD_HASH": "bb4cdbf91e1b30bd3d65d50220b613ee:d63a56684b10aaf4587bbd5e744c62b5af9e905d3fd45bebce0e1171db9f138e36a9e2417a8a36b4b33cd8871ecc71cbe70d927c944bffb9704540d88dd67825",
   "AUTH_SECRET": "change-this-to-a-random-secret-in-production",
+
+  "VAPID_SUBJECT": "mailto:admin@localhost",
 
   "ABUSEIPDB_KEY": "",
   "ABUSEIPDB_TIMEOUT": 5,

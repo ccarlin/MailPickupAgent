@@ -21,6 +21,11 @@ const Notifications = {
           const checkRes = await fetch(`/notifications/check?endpoint=${encodeURIComponent(subscription.endpoint)}`);
           const checkData = await checkRes.json();
           this.isSubscribed = checkData.registered;
+          if (!this.isSubscribed) {
+            // Server no longer knows this subscription (e.g. VAPID keys changed).
+            // Drop the stale local subscription so re-subscribing binds to the current key.
+            await subscription.unsubscribe();
+          }
         } catch {
           this.isSubscribed = false;
         }
@@ -62,16 +67,26 @@ const Notifications = {
   async subscribe(emailFilter) {
     const applicationServerKey = this.urlB64ToUint8Array(this.publicKey);
     try {
+      // If a subscription already exists (possibly bound to old VAPID keys),
+      // remove it first so the new one is bound to the current applicationServerKey.
+      const existing = await this.swRegistration.pushManager.getSubscription();
+      if (existing) {
+        await existing.unsubscribe();
+      }
+
       const subscription = await this.swRegistration.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: applicationServerKey
       });
 
-      await fetch('/notifications/subscribe', {
+      const res = await fetch('/notifications/subscribe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ subscription, emailFilter })
       });
+      if (!res.ok) {
+        throw new Error(`Subscribe endpoint returned HTTP ${res.status}`);
+      }
 
       this.isSubscribed = true;
       console.log('User is subscribed.');

@@ -14,8 +14,10 @@ services:
       # Quarantined and deleted email storage folders
       - ./mail/quarantine:/usr/src/app/mail/quarantine
       - ./mail/deleted:/usr/src/app/mail/deleted
-      # Persist GeoIP database updates on the host
-      - ./GeoLite2-Country.mmdb:/usr/src/app/GeoLite2-Country.mmdb
+      # Persist GeoIP database updates on the host. Mount a directory (not a
+      # single file) so Docker does not create a directory when the seeded
+      # database does not exist yet on a fresh deployment.
+      - ./data:/usr/src/app/data
       # MailEnable queues and logs mounted from the default paths in default.json
       - "C:/Program Files (x86)/Mail Enable/Queues/SMTP/Inbound/Messages:/mailenable/queues/SMTP/Inbound/Messages"
       - "C:/Program Files (x86)/Mail Enable/Queues/SMTP/Inbound:/mailenable/queues/SMTP/Inbound"

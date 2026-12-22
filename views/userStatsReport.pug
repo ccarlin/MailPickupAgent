@@ -165,9 +165,47 @@ block css
             border-color: #1976d2;
             box-shadow: 0 0 0 2px rgba(25,118,210,0.15);
         }
+        .chart-split {
+            display: flex;
+            gap: 24px;
+            align-items: stretch;
+            flex-wrap: wrap;
+        }
+        .chart-pane {
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+        }
+        .chart-pane.users-pane { flex: 6 6 0; }
+        .chart-pane.detail-pane { flex: 4 4 0; }
+        .detail-header {
+            display: flex;
+            align-items: center;
+            min-height: 22px;
+            margin-bottom: 8px;
+        }
+        .detail-title {
+            font-size: 0.75rem;
+            font-weight: 500;
+            color: #64748b;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+        .detail-placeholder {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
         .chart-wrapper {
             position: relative;
             height: 420px;
+        }
+        @media (max-width: 900px) {
+            .chart-pane.users-pane,
+            .chart-pane.detail-pane {
+                flex: 1 1 100%;
+            }
         }
         .chart-empty {
             padding: 48px 16px;
@@ -196,9 +234,14 @@ block content
             var grid = null;
             var chart = null;
             var chartFullLabels = [];
+            var chartUsers = [];
+            var detailChart = null;
+            var detailProcessed = 0;
+            var selectedUser = null;
             var viewMode = 'table';
 
             document.getElementById('last-update').textContent = 'Loading...';
+            document.getElementById('detail-title').textContent = 'Select a user';
 
             setTimeout(function() { location.reload(true); }, 600000);
 
@@ -306,26 +349,118 @@ block content
                 return s.substring(0, max - 1) + '…';
             }
 
+            function clearDetailSelection() {
+                selectedUser = null;
+                document.getElementById('detail-title').textContent = 'Select a user';
+                document.getElementById('detail-placeholder').style.display = '';
+                document.getElementById('detail-chart-wrapper').style.display = 'none';
+            }
+
+            function renderDetailChart(row) {
+                var types = [
+                    { label: 'Whitelisted', value: row[2], color: '#2e7d32' },
+                    { label: 'Blacklisted', value: row[3], color: '#c62828' },
+                    { label: 'Quarantined', value: row[4], color: '#ef6c00' },
+                    { label: 'Released', value: row[5], color: '#0288d1' },
+                    { label: 'Deleted', value: row[6], color: '#6a1b9a' }
+                ].filter(function(type) { return type.value > 0; });
+
+                detailProcessed = row[1];
+                document.getElementById('detail-title').textContent = row[0] + ' — ' + detailProcessed.toLocaleString() + ' processed';
+                document.getElementById('detail-placeholder').style.display = 'none';
+                document.getElementById('detail-chart-wrapper').style.display = '';
+
+                var labels = types.map(function(type) { return type.label; });
+                var values = types.map(function(type) { return type.value; });
+                var bg = types.map(function(type) { return type.color; });
+
+                if (detailChart) {
+                    detailChart.data.labels = labels;
+                    detailChart.data.datasets[0].data = values;
+                    detailChart.data.datasets[0].backgroundColor = bg;
+                    detailChart.update();
+                    return;
+                }
+
+                detailChart = new Chart(document.getElementById('user-detail-chart'), {
+                    type: 'pie',
+                    data: {
+                        labels: labels,
+                        datasets: [{
+                            data: values,
+                            backgroundColor: bg,
+                            borderColor: '#fff',
+                            borderWidth: 2
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: {
+                                display: true,
+                                position: 'right',
+                                labels: { boxWidth: 12, padding: 8, font: { size: 11 } }
+                            },
+                            tooltip: {
+                                callbacks: {
+                                    label: function(item) {
+                                        var val = item.parsed || 0;
+                                        var pct = detailProcessed ? ((val / detailProcessed) * 100).toFixed(1) : '0.0';
+                                        return item.label + ': ' + val.toLocaleString() + ' (' + pct + '% of ' + detailProcessed.toLocaleString() + ' processed)';
+                                    }
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+
+            function syncDetailSelection() {
+                if (!selectedUser) {
+                    clearDetailSelection();
+                    return;
+                }
+                var row = filteredData.find(function(r) { return r[0] === selectedUser; });
+                if (!row) {
+                    clearDetailSelection();
+                    return;
+                }
+                renderDetailChart(row);
+            }
+
+            function handleUserChartClick(evt, elements) {
+                if (!elements || !elements.length) return;
+                var user = chartUsers[elements[0].index];
+                if (!user) return;
+                var row = filteredData.find(function(r) { return r[0] === user; });
+                if (!row) return;
+                selectedUser = user;
+                renderDetailChart(row);
+            }
+
             function renderChart() {
                 var topN = parseInt(document.getElementById('top-users-select').value, 10) || 15;
                 var total = 0;
                 filteredData.forEach(function(r) { total += r[1]; });
 
                 var empty = document.getElementById('chart-empty');
-                var wrapper = document.getElementById('chart-wrapper');
+                var split = document.getElementById('chart-split');
                 if (total <= 0) {
                     empty.style.display = 'block';
-                    wrapper.style.display = 'none';
+                    split.style.display = 'none';
+                    clearDetailSelection();
                     return;
                 }
                 empty.style.display = 'none';
-                wrapper.style.display = '';
+                split.style.display = '';
 
                 var sorted = filteredData.slice().sort(function(a, b) { return b[1] - a[1]; });
                 var top = sorted.slice(0, topN).filter(function(r) { return r[1] > 0; });
 
                 var labels = [];
                 chartFullLabels = [];
+                chartUsers = [];
                 var colors = [
                     '#1976d2', '#ef6c00', '#2e7d32', '#c62828', '#7b1fa2',
                     '#ad1457', '#00695c', '#f57f17', '#0288d1', '#37474f'
@@ -333,6 +468,7 @@ block content
                 var bg = [];
                 top.forEach(function(r) {
                     chartFullLabels.push(r[0]);
+                    chartUsers.push(r[0]);
                     labels.push(shortLabel(r[0]));
                     bg.push(colors[bg.length % colors.length]);
                 });
@@ -343,6 +479,7 @@ block content
                 if (othersSum > 0) {
                     var otherCount = filteredData.length - top.length;
                     chartFullLabels.push('Others (' + otherCount + ' users)');
+                    chartUsers.push(null);
                     labels.push('Others');
                     values.push(othersSum);
                     bg.push('#94a3b8');
@@ -353,6 +490,7 @@ block content
                     chart.data.datasets[0].data = values;
                     chart.data.datasets[0].backgroundColor = bg;
                     chart.update();
+                    syncDetailSelection();
                     return;
                 }
 
@@ -371,6 +509,7 @@ block content
                     options: {
                         responsive: true,
                         maintainAspectRatio: false,
+                        onClick: handleUserChartClick,
                         plugins: {
                             legend: {
                                 display: true,
@@ -392,6 +531,7 @@ block content
                         }
                     }
                 });
+                syncDetailSelection();
             }
 
             function setView(mode) {
@@ -592,6 +732,16 @@ block content
                     #chart-empty.chart-empty(style="display:none")
                         i.fas.fa-chart-pie
                         | No user stats to chart.
-                    #chart-wrapper.chart-wrapper(style="display:none")
-                        canvas#user-stats-chart
+                    #chart-split.chart-split(style="display:none")
+                        .chart-pane.users-pane
+                            .chart-wrapper
+                                canvas#user-stats-chart
+                        .chart-pane.detail-pane
+                            .detail-header
+                                span#detail-title.detail-title Select a user
+                            #detail-placeholder.chart-empty.detail-placeholder
+                                i.fas.fa-user-chart
+                                | Click a user slice to see its outcome breakdown.
+                            #detail-chart-wrapper.chart-wrapper(style="display:none")
+                                canvas#user-detail-chart
             #user-stats-grid
