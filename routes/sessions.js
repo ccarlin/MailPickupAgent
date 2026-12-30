@@ -11,6 +11,58 @@ function parseSession(row) {
   }
 }
 
+function toTimestamp(value) {
+  if (!value) return NaN;
+  if (typeof value === 'number') return value < 1e12 ? value * 1000 : value;
+  return Date.parse(value);
+}
+
+function isExpired(row, data, now) {
+  const expires = row.expire || (data && data.cookie && data.cookie.expires);
+  const time = toTimestamp(expires);
+  return !Number.isNaN(time) && time <= now;
+}
+
+function isPreferred(candidate, current) {
+  if (candidate.currentUser !== current.currentUser) return candidate.currentUser;
+  const candidateLogin = toTimestamp(candidate.loginTime) || 0;
+  const currentLogin = toTimestamp(current.loginTime) || 0;
+  if (candidateLogin !== currentLogin) return candidateLogin > currentLogin;
+  return (toTimestamp(candidate.expires) || 0) > (toTimestamp(current.expires) || 0);
+}
+
+function normalizeSessions(sessions, currentSid, now = Date.now()) {
+  if (!Array.isArray(sessions)) return [];
+
+  const bySid = new Map();
+  for (const row of sessions) {
+    const data = parseSession(row);
+    if (!data || data.authenticated !== true) continue;
+    if (isExpired(row, data, now)) continue;
+    const meta = data.loginMeta || {};
+    const sid = row.sid || 'unknown';
+    bySid.set(sid, {
+      sid,
+      ip: meta.ip || 'unknown',
+      deviceId: meta.deviceId || null,
+      userAgent: meta.userAgent || 'unknown',
+      loginTime: meta.loginTime || null,
+      expires: row.expire || (data.cookie && data.cookie.expires) || null,
+      identifier: meta.identifier || null,
+      currentUser: sid === currentSid
+    });
+  }
+
+  const byDevice = new Map();
+  for (const entry of bySid.values()) {
+    if (!entry.deviceId) continue;
+    const existing = byDevice.get(entry.deviceId);
+    if (!existing || isPreferred(entry, existing)) byDevice.set(entry.deviceId, entry);
+  }
+  const preferredSids = new Set(Array.from(byDevice.values(), entry => entry.sid));
+  return Array.from(bySid.values()).filter(entry => !entry.deviceId || preferredSids.has(entry.sid));
+}
+
 router.get('/', async (req, res) => {
   const store = req.sessionStore;
   const sessions = await new Promise((resolve) => {
@@ -24,24 +76,7 @@ router.get('/', async (req, res) => {
     });
   });
 
-  const rows = Array.isArray(sessions)
-    ? sessions.map(row => {
-        const data = parseSession(row);
-        if (!data || data.authenticated !== true) return null;
-        const meta = data.loginMeta || {};
-        return {
-          sid: row.sid || 'unknown',
-          ip: meta.ip || 'unknown',
-          deviceId: meta.deviceId || null,
-          userAgent: meta.userAgent || 'unknown',
-          loginTime: meta.loginTime || null,
-          identifier: meta.identifier || null,
-          currentUser: row.sid === req.sessionID
-        };
-      }).filter(Boolean)
-    : [];
-
-  res.render('sessions', { title: 'Active Sessions', sessions: rows });
+  res.render('sessions', { title: 'Active Sessions', sessions: normalizeSessions(sessions, req.sessionID) });
 });
 
 router.post('/:sid/destroy', async (req, res) => {
@@ -72,3 +107,4 @@ router.post('/:sid/destroy', async (req, res) => {
 });
 
 module.exports = router;
+module.exports.normalizeSessions = normalizeSessions;
