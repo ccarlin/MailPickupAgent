@@ -51,6 +51,41 @@ function rememberedDeviceName(req) {
   return typeof value === 'string' ? value.slice(0, 80) : '';
 }
 
+function parseSessionData(row) {
+  try {
+    const raw = row.sess ? (typeof row.sess === 'string' ? JSON.parse(row.sess) : row.sess) : row;
+    return typeof raw === 'string' ? JSON.parse(raw) : raw;
+  } catch {
+    return null;
+  }
+}
+
+function destroySessionsForDevice(store, deviceId, currentSid) {
+  return new Promise((resolve) => {
+    if (!deviceId || !store || typeof store.all !== 'function' || typeof store.destroy !== 'function') {
+      return resolve();
+    }
+    store.all((err, rows) => {
+      if (err || !Array.isArray(rows)) return resolve();
+      const stale = rows.filter((row) => {
+        if (!row || !row.sid || row.sid === currentSid) return false;
+        const data = parseSessionData(row);
+        return !!(data && data.loginMeta && data.loginMeta.deviceId === deviceId);
+      });
+      Promise.all(stale.map((row) => new Promise((done) => {
+        store.destroy(row.sid, (destroyErr) => {
+          if (destroyErr) {
+            tools.logWarn(`Error destroying duplicate session ${row.sid} for device ${deviceId.slice(0, 8)}: ${destroyErr.message}`);
+          } else {
+            tools.logData(`Destroyed duplicate session ${row.sid} for device ${deviceId.slice(0, 8)}`, 'INFO');
+          }
+          done();
+        });
+      }))).then(resolve);
+    });
+  });
+}
+
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 5,
@@ -106,7 +141,7 @@ router.post('/login', loginLimiter, (req, res) => {
         });
       }
       tools.logData(`Successful login for username "${String(username || '').trim() || 'unknown'}" from IP ${clientIp} (device ${deviceId.slice(0, 8)})`, 'INFO', clientIp);
-      return res.redirect('/');
+      return destroySessionsForDevice(req.sessionStore, deviceId, req.sessionID).then(() => res.redirect('/'));
     });
   }
   tools.logError(`Failed login attempt for username "${String(username || '').trim() || 'unknown'}" from IP ${clientIp}`, clientIp);
@@ -120,3 +155,4 @@ router.get('/logout', (req, res) => {
 });
 
 module.exports = router;
+module.exports.destroySessionsForDevice = destroySessionsForDevice;

@@ -15,6 +15,7 @@ const { testAbuseIPDB } = require('../test/testAbuseIPDB');
 const { sendSentryTest } = require('../test/testSentrySend');
 const { version } = require('../package.json');
 const { isLocalhost } = require('../middleware/auth');
+const { normalizeSessions } = require('./sessions');
 
 function checkTcpPort(host, port, timeout = 3000) {
   return new Promise((resolve) => {
@@ -49,26 +50,12 @@ function countActiveUsers(sessionStore) {
           }
           if (!sessions) return resolve(0);
 
-          let count = 0;
-          if (Array.isArray(sessions)) {
-            count = sessions.filter(s => {
-              try {
-                // Handle both raw database rows and session objects
-                const sessionData = s.sess ? (typeof s.sess === 'string' ? JSON.parse(s.sess) : s.sess) : s;
-                const parsed = typeof sessionData === 'string' ? JSON.parse(sessionData) : sessionData;
-                return parsed && parsed.authenticated === true;
-              } catch { return false; }
-            }).length;
-          } else if (typeof sessions === 'object') {
-            count = Object.values(sessions).filter(s => {
-              try {
-                const sessionData = s.sess ? (typeof s.sess === 'string' ? JSON.parse(s.sess) : s.sess) : s;
-                const parsed = typeof sessionData === 'string' ? JSON.parse(sessionData) : sessionData;
-                return parsed && parsed.authenticated === true;
-              } catch { return false; }
-            }).length;
-          }
-          resolve(count);
+          const rows = Array.isArray(sessions)
+            ? sessions
+            : (sessions && typeof sessions === 'object'
+                ? Object.entries(sessions).map(([sid, value]) => ({ sid, sess: value }))
+                : []);
+          resolve(normalizeSessions(rows, null).length);
         });
       } else {
         // Fallback for MemoryStore
